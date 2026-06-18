@@ -194,8 +194,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 /* =========================================================================
    SEAHORSE KHO v2 — Multi-warehouse · role-based pricing · invoice import
    ========================================================================= */
-const APP_VERSION = "3.94.00";
-const SW_VERSION  = "khosw-3.94.00";
+const APP_VERSION = "3.95.00";
+const SW_VERSION  = "khosw-3.95.00";
 const COMPANY_SCRIPT_URL = "";
 
 /* ============================================================
@@ -706,10 +706,10 @@ const App={
       {id:"WH_GS",name:"Kho tàu GEOSUPORTER",type:"vessel",vessel:"GEOSUPORTER"},
     ];
     S.items=[
-      {id:uid("it"),code:"VT-001",name:"Dầu nhờn ME SAE 40",unit:"lít",group:"TÀU",sub:"Máy",cost:65000,min:200,max:2000},
-      {id:uid("it"),code:"VT-002",name:"Lọc dầu Mann W950",unit:"cái",group:"TÀU",sub:"Máy",cost:320000,min:10,max:60},
-      {id:uid("it"),code:"VT-003",name:"Dây cáp thép 18mm",unit:"mét",group:"TÀU",sub:"Boong",cost:48000,min:100,max:800},
-      {id:uid("it"),code:"VT-004",name:"Găng tay bảo hộ",unit:"đôi",group:"BHLĐ",sub:"Bảo hộ cá nhân",cost:15000,min:50,max:300},
+      {id:uid("it"),code:"VT-001",name:"Dầu nhờn ME SAE 40",unit:"lít",group:"ENGINE — Máy",sub:"ME — Máy chính (Main Engine)",cost:65000,min:200,max:2000},
+      {id:uid("it"),code:"VT-002",name:"Lọc dầu Mann W950",unit:"cái",group:"ENGINE — Máy",sub:"FIL — Filter",cost:320000,min:10,max:60},
+      {id:uid("it"),code:"VT-003",name:"Dây cáp thép 18mm",unit:"mét",group:"DECK — Boong",sub:"MOO — Dây buộc tàu",cost:48000,min:100,max:800},
+      {id:uid("it"),code:"VT-004",name:"Găng tay bảo hộ",unit:"đôi",group:"DECK — Boong",sub:"STE — Vât Tư Phục Vụ",cost:15000,min:50,max:300},
     ];
     const i=S.items;
     S.txns=[
@@ -722,10 +722,78 @@ const App={
     // danh mục nhóm 2 cấp (anh cập nhật chi tiết sau)
     const C=(group,sub)=>touch({id:uid("cat"),group,sub});
     S.categories=[
-      C("TÀU","Boong"),C("TÀU","Máy"),C("TÀU","Điện"),C("TÀU","Sơn/Chống hà"),
-      C("VKT","Khoan"),C("VKT","CPT"),C("VKT","Phòng thí nghiệm"),
-      C("BHLĐ","Bảo hộ cá nhân"),
-      C("VPP","Văn phòng phẩm"),
+      // DECK — Boong
+      C("DECK — Boong","DS — Deck store vật tư tiêu dùng khác trên bong"),
+      C("DECK — Boong","BRI — Thiết bị trên bộ phận buồng lái"),
+      C("DECK — Boong","MOO — Dây buộc tàu"),
+      C("DECK — Boong","NC — Navigation Charts ( hải đồ)"),
+      C("DECK — Boong","NP — Navigation Publication ( Ấn phẩm hàng hải)"),
+      C("DECK — Boong","LSA — Thiết bị cứu sinh (Life Saving appliances)"),
+      C("DECK — Boong","VPP — Văn phòng phẩm (Stationery)"),
+      C("DECK — Boong","PAI — Vật tư sơn -Paint"),
+      C("DECK — Boong","CON — Vật tư tiêu dùng thường xuyên"),
+      C("DECK — Boong","LASH — Thiết bị chằng buộc (lashing equipment)"),
+      C("DECK — Boong","LAU — LAUNDRY ROOM vật tư phòng giặt ủi"),
+      C("DECK — Boong","LIF — Dụng cụ nâng hạ- Lifting Gears"),
+      C("DECK — Boong","LINEN — Vật tư phòng ở (Steward)"),
+      C("DECK — Boong","SOP — Sopep"),
+      C("DECK — Boong","STE — Vât Tư Phục Vụ"),
+      C("DECK — Boong","NUF — CỜ SỐ - NUMBER FLAG"),
+      C("DECK — Boong","IMO — Ký hiệu Imo symbol"),
+      C("DECK — Boong","GAL — GALLEY vật tư bếp"),
+      C("DECK — Boong","AHTS — Thiết bị làm neo"),
+      C("DECK — Boong","ALF — CỜ CHỮ CÁI - ALPHABET FLAG"),
+      C("DECK — Boong","NAF — CỜ QUỐC GIA - NATIONAL FLAG"),
+      C("DECK — Boong","MECH — Vật tư Máy móc ở BOONG"),
+      C("DECK — Boong","MED — VẬT TƯ Y TẾ , THUỐC"),
+      C("DECK — Boong","REC — RECREACTION ROOM vật tư phòng giải trí"),
+      C("DECK — Boong","MES — MESSROOM vật tư phòng ăn"),
+      C("DECK — Boong","FFE — Thiết bị báo cháy/ cứu hỏa (Fire Fighting Equipments)"),
+      C("DECK — Boong","HOSE — Bơm dầu hàng (Cargo Fuel Oil Pump)"),
+      // ENGINE — Máy
+      C("ENGINE — Máy","ME — Máy chính (Main Engine)"),
+      C("ENGINE — Máy","GE — Các máy phát điện (Generator Engine)"),
+      C("ENGINE — Máy","ELE — THIẾT BỊ ĐIỆN"),
+      C("ENGINE — Máy","AM — Máy móc phụ (Auxiliary Machinaries)"),
+      C("ENGINE — Máy","CON — Vật tư tiêu dùng thường xuyên"),
+      C("ENGINE — Máy","AIR — MAIN AIR COMPRESSURE"),
+      C("ENGINE — Máy","HB — HABOUR HT MÁY PHÁT ĐIỆN PHỤ"),
+      C("ENGINE — Máy","PUM — PUM"),
+      C("ENGINE — Máy","PUR — D.O & L.O Purifier nhóm lọc dầu"),
+      C("ENGINE — Máy","AZI — Azimuth"),
+      C("ENGINE — Máy","BOW — CHÂN VỊT MỦI HÔNG BOW THRUSTER"),
+      C("ENGINE — Máy","BB — Ball Bearing SKF ( bạc đạn)"),
+      C("ENGINE — Máy","CPP — HỘP SỐ VÀ HỆ TRỤC CHÂN VỊT"),
+      C("ENGINE — Máy","CNEC — Bơm dầu hàng (Cargo Fuel Oil Pump)"),
+      C("ENGINE — Máy","ORI — O Rings"),
+      C("ENGINE — Máy","COMP — AIR COMPRESSOR"),
+      C("ENGINE — Máy","STR — SIDE THRUSTER"),
+      C("ENGINE — Máy","VAL — VẬT TƯ VAN"),
+      C("ENGINE — Máy","FIL — Filter"),
+      C("ENGINE — Máy","RUD — HỆ THỐNG BÁNH LÁI"),
+      C("ENGINE — Máy","TOEQ — TOOL/EQUIPMENT vật tư tool và thiết bị"),
+      C("ENGINE — Máy","KH — VẬT TƯ KHÁC"),
+      // DRILLING — Khoan
+      C("DRILLING — Khoan","CON — Vật tư tiêu dùng thường xuyên"),
+      C("DRILLING — Khoan","EQM — Thiết bị"),
+      C("DRILLING — Khoan","OTH — VẬT TƯ KHÁC"),
+      C("DRILLING — Khoan","TOOL — Dụng cụ và bộ cầm tay-Tools & HandSet"),
+      // CPT — Khảo sát CPT
+      C("CPT — Khảo sát CPT","CON — Vật tư tiêu dùng thường xuyên"),
+      C("CPT — Khảo sát CPT","EQM — Thiết bị"),
+      C("CPT — Khảo sát CPT","TOOL — Dụng cụ và bộ cầm tay-Tools & HandSet"),
+      // LAB — Phòng thí nghiệm
+      C("LAB — Phòng thí nghiệm","COM — Máy tính-Computer"),
+      C("LAB — Phòng thí nghiệm","CON — Vật tư tiêu dùng thường xuyên"),
+      C("LAB — Phòng thí nghiệm","DRY — Dry Cabinet"),
+      C("LAB — Phòng thí nghiệm","EBM — Cân điện tử-Electronic balance"),
+      C("LAB — Phòng thí nghiệm","EQM — Thiết bị"),
+      C("LAB — Phòng thí nghiệm","ETM — Máy đẩy mẫu-Extruder machine"),
+      C("LAB — Phòng thí nghiệm","LVM — Máy cắt cánh trong phòng-Lab Vane Machine"),
+      C("LAB — Phòng thí nghiệm","OVM — Tủ sấy-Oven"),
+      C("LAB — Phòng thí nghiệm","PPM — Thiết bị đo lực xuyên bỏ túi-Pocket Penetrometer"),
+      C("LAB — Phòng thí nghiệm","TBB — Cân ba đòn-Triple beam balance"),
+      C("LAB — Phòng thí nghiệm","TTM — Thiết bị nén ba trục-Triaxial test machine"),
     ];
     // seed bảng người dùng (quản lý ngay trong app)
     S.users=DEMO_USERS.map(u=>touch({id:uid("u"),user:u.user,email:u.email||(u.user+"@"+ALLOWED_DOMAIN),

@@ -1,4 +1,4 @@
-const CACHE = "khosw-3.92.00";
+const CACHE = "khosw-3.94.00";
 const ASSETS = ["./index.html","./manifest.json"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(()=>self.skipWaiting()));

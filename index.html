@@ -194,8 +194,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 /* =========================================================================
    SEAHORSE KHO v2 — Multi-warehouse · role-based pricing · invoice import
    ========================================================================= */
-const APP_VERSION = "3.92.00";
-const SW_VERSION  = "khosw-3.92.00";
+const APP_VERSION = "3.94.00";
+const SW_VERSION  = "khosw-3.94.00";
 const COMPANY_SCRIPT_URL = "";
 
 /* ============================================================
@@ -211,6 +211,7 @@ const BRAND = {
   tagline   : "Inventory Management",
   taxCode   : "35xxxxxxxx",
   address   : "Đông Xuyên, Vũng Tàu",
+  buyerEmail: "muasam@seahorse.com.vn",  // ◀ email bộ phận mua sắm (nhận đề xuất)
   brand     : "#0f766e",   // ◀ DÁN MÃ MÀU CHÍNH (vd lấy từ logo)
   brand2    : "#0d9488",   // ◀ màu nhấn / hover
   brandDark : "#14b8a6",   // ◀ màu chính cho chế độ tối
@@ -249,10 +250,11 @@ let   _googleToken     = null;          // JWT phiên hiện tại (gửi kèm m
 */
 const ROLES = {
   admin:   { label:"Quản trị",   perms:["*"] },
-  manager: { label:"Trưởng kho", perms:["view","wh.all","price.view","item.edit","in.create","out.create","out.approve","transfer","import","draft.accept","stocktake","report"] },
-  keeper:  { label:"Thủ kho",    perms:["view","wh.all","price.view","item.edit","in.create","out.create","transfer","import","draft.accept","stocktake","report"] },
-  buyer:   { label:"NV mua sắm", perms:["view","wh.all","price.view","import"] }, // import → tạo bản nháp; KHÔNG vào kho trực tiếp
-  vstaff:  { label:"NV kho tàu", perms:["view","out.create"] }, // scope theo whId, KHÔNG có price.view
+  manager: { label:"Trưởng kho", perms:["view","wh.all","price.view","item.edit","in.create","out.create","out.approve","transfer","import","draft.accept","req.create","req.view","req.approve","stocktake","report"] },
+  keeper:  { label:"Thủ kho",    perms:["view","wh.all","price.view","item.edit","in.create","out.create","transfer","import","draft.accept","req.create","req.view","req.approve","stocktake","report"] },
+  buyer:   { label:"NV mua sắm", perms:["view","wh.all","price.view","import","req.view"] }, // import → tạo bản nháp; xử lý đề xuất
+  captain: { label:"Thuyền trưởng / Máy trưởng", perms:["view","out.create","req.create","req.approve"] }, // duyệt đề xuất trên tàu
+  vstaff:  { label:"NV kho tàu", perms:["view","out.create","req.create"] }, // scope theo whId; tạo đề xuất mua
 };
 function can(perm){
   const u=S.user; if(!u) return false;
@@ -266,7 +268,7 @@ const canPrice = ()=> can("price.view");
 const STORE_KEY="seahorse_kho_v2";
 let S={
   user:null, theme:"light", tab:"dash", curWh:"MAIN",
-  warehouses:[], items:[], txns:[], stocktakes:[], users:[], categories:[],
+  warehouses:[], items:[], txns:[], stocktakes:[], users:[], categories:[], requests:[],
   syncState:"idle", lastSync:null, purgedBatches:[]
 };
 
@@ -289,6 +291,7 @@ const DEMO_USERS=[
   {user:"thuy",  name:"KTT Thúy",      role:"keeper",  pass:"thuy123"},   // Thủ kho — thấy giá
   {user:"nvgm",  name:"NV kho GEOMARINE", role:"vstaff", pass:"nv123", scope:"WH_GM"}, // chỉ kho tàu GM, không thấy giá
   {user:"mua",   name:"NV Mua sắm",       role:"buyer",  pass:"mua123"}, // import → tạo bản nháp
+  {user:"capt",  name:"Thuyền trưởng GM",  role:"captain",pass:"capt123", scope:"WH_GM"}, // duyệt đề xuất tàu GM
 ];
 
 /* ---------- Utils ---------- */
@@ -357,7 +360,7 @@ function save(opts){
   // stamp updatedAt cho mọi bản ghi chưa có / vừa đổi được đánh dấu qua touch()
   const key=STORE_KEY+"__"+(S.user?.user||"anon");
   const payload={warehouses:S.warehouses,items:S.items,txns:S.txns,stocktakes:S.stocktakes,
-    users:S.users,categories:S.categories,theme:S.theme,purgedBatches:S.purgedBatches,_savedAt:Date.now()};
+    users:S.users,categories:S.categories,requests:S.requests,theme:S.theme,purgedBatches:S.purgedBatches,_savedAt:Date.now()};
   Store.setItem(key,payload); // nén bất đồng bộ, không chặn UI
   if(!opts || !opts.noSync) Sync.schedule();
 }
@@ -365,7 +368,7 @@ async function loadAsync(){
   const key=STORE_KEY+"__"+(S.user?.user||"anon");
   const d=await Store.getItem(key); if(!d) return;
   Object.assign(S,{warehouses:d.warehouses||[],items:d.items||[],txns:d.txns||[],
-    stocktakes:d.stocktakes||[],users:d.users||[],categories:d.categories||[],
+    stocktakes:d.stocktakes||[],users:d.users||[],categories:d.categories||[],requests:d.requests||[],
     theme:d.theme||"light",purgedBatches:d.purgedBatches||[]});
 }
 // load() đồng bộ: chỉ đọc được bản thô (bản nén dùng loadAsync). Giữ cho tương thích.
@@ -375,7 +378,7 @@ function load(){
     if(!raw || Store.isPacked(raw)) return; // bản nén → để loadAsync xử lý
     const d=JSON.parse(raw);
     Object.assign(S,{warehouses:d.warehouses||[],items:d.items||[],txns:d.txns||[],
-    stocktakes:d.stocktakes||[],users:d.users||[],categories:d.categories||[],theme:d.theme||"light",purgedBatches:d.purgedBatches||[]});
+    stocktakes:d.stocktakes||[],users:d.users||[],categories:d.categories||[],requests:d.requests||[],theme:d.theme||"light",purgedBatches:d.purgedBatches||[]});
   }catch(e){}
 }
 
@@ -482,6 +485,10 @@ const Sync = {
     if(!COMPANY_SCRIPT_URL) return;          // demo cục bộ: bỏ qua
     clearTimeout(this._timer);
     this._timer=setTimeout(()=>this.run("auto"),3000);
+  },
+  async sendMail(to,subject,text,html){
+    if(!COMPANY_SCRIPT_URL) return false;
+    try{ const r=await this.call("sendmail",{to,subject,text,html:html||""}); return !!(r&&r.ok); }catch(e){ return false; }
   },
 
   async hmac(payload){
@@ -749,11 +756,11 @@ const App={
     S.tab=tab;
     document.querySelectorAll(".tabbar button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
     const titles={dash:"Tổng quan",items:"Vật tư",txn:"Nhập / Xuất",more:"Thêm",
-      stocktake:"Kiểm kê",report:"Báo cáo",transfer:"Điều chuyển",users:"Người dùng",categories:"Danh mục nhóm",admintools:"Công cụ dữ liệu"};
+      stocktake:"Kiểm kê",report:"Báo cáo",transfer:"Điều chuyển",users:"Người dùng",categories:"Danh mục nhóm",admintools:"Công cụ dữ liệu",requests:"Đề xuất mua"};
     $("pageTitle").textContent=titles[tab]||"";
     ({dash:this.renderDash,items:this.renderItems,txn:this.renderTxn,more:this.renderMore,
       stocktake:this.renderStocktake,report:this.renderReport,users:this.renderUsers,
-      categories:this.renderCategories,admintools:this.renderAdminTools}[tab]||this.renderDash).call(this);
+      categories:this.renderCategories,admintools:this.renderAdminTools,requests:this.renderRequests}[tab]||this.renderDash).call(this);
   },
   set(html){$("view").innerHTML=`<div class="page">${html}</div>`;},
   updateMeta(){$("userMeta").innerHTML=`${S.user.name}<br>${ROLES[S.user.role].label}`;},
@@ -1005,7 +1012,20 @@ const App={
     if(can("in.create")) html+=`<button class="btn" style="width:100%;margin-bottom:8px" onclick="App.newIn()">📥 Nhập kho (có giá)</button>`;
     if(can("import")) html+=`<button class="btn-ghost" style="width:100%;margin-bottom:8px" onclick="App.importInvoice()">🧾 ${can("in.create")?'Import invoice nhanh':'Import hóa đơn → tạo bản nháp'}</button>`;
     if(can("out.create")&&canActWh(wh)) html+=`<button class="btn-ghost" style="width:100%;margin-bottom:8px" onclick="App.newOut()">📤 Xuất kho${canPrice()?' (có giá)':''}</button>`;
-    if(can("transfer")) html+=`<button class="btn-ghost" style="width:100%;margin-bottom:12px" onclick="App.go('transfer')">🔀 Điều chuyển kho</button>`;
+    if(can("transfer")) html+=`<button class="btn-ghost" style="width:100%;margin-bottom:8px" onclick="App.go('transfer')">🔀 Điều chuyển kho</button>`;
+    if(can("req.create")) html+=`<button class="btn-ghost" style="width:100%;margin-bottom:12px" onclick="App.newRequest()">📝 Đề xuất mua vật tư</button>`;
+    // Thuyền trưởng/Máy trưởng: đề xuất chờ duyệt tại kho mình
+    if(can("req.approve")){
+      const pend=alive(S.requests).filter(r=>r.status==="pending" && (can("wh.all")||r.whId===S.user.scope));
+      if(pend.length) html+=`<div class="banner warn">✍️ Có <b>${pend.length}</b> đề xuất chờ bạn duyệt.
+        <button class="btn-warn btn-sm" style="margin-top:6px;width:100%" onclick="App.go('requests')">Xem & duyệt</button></div>`;
+    }
+    // NV mua sắm: đề xuất đã duyệt chờ xử lý
+    if(can("req.view")){
+      const pend=alive(S.requests).filter(r=>r.status==="approved");
+      if(pend.length) html+=`<div class="banner warn">🛒 Có <b>${pend.length}</b> đề xuất đã duyệt chờ mua.
+        <button class="btn-warn btn-sm" style="margin-top:6px;width:100%" onclick="App.go('requests')">Xem đề xuất mua</button></div>`;
+    }
 
     const pills=["all","in","out","pending"];
     if(drafts.length || S.user.role==="buyer") pills.push("draft");
@@ -1035,6 +1055,250 @@ const App={
           <td>${stB}</td></tr>`;});
       html+=`</table></div></div>`;}
     this.set(html);
+  },
+
+  /* ============================================================
+     ĐỀ XUẤT MUA VẬT TƯ (kho tàu → bộ phận mua sắm)
+     ============================================================ */
+  _reqLines:[], _reqSeq:0,
+  newRequest(){
+    if(!can("req.create")) return toast("Không có quyền đề xuất");
+    const wh=S.curWh;
+    this._reqLines=[]; this._reqSeq=0;
+    // gợi ý món hết / dư ít tại kho này
+    const lowItems=alive(S.items).map(it=>{
+      const here=stockOf(it.id,wh);
+      let reason=null;
+      if(here<=0) reason="out";
+      else if(it.min && here<=it.min) reason="low";
+      if(!reason) return null;
+      const suggest=Math.max((it.max||it.min*2||here+1)-here,1);
+      return {itemId:it.id,code:it.code,name:it.name,unit:it.unit,here,reason,suggest};
+    }).filter(Boolean).sort((a,b)=>(a.reason==="out"?0:1)-(b.reason==="out"?0:1));
+
+    let h=`<div class="banner info">Kho: <b>${whName(wh)}</b>. Chọn món cần mua (gợi ý từ tồn hết/dư ít) hoặc thêm món mới.</div>`;
+    if(lowItems.length){
+      h+=`<div class="sm muted" style="margin-bottom:6px"><b>Gợi ý cần mua</b></div>`;
+      lowItems.forEach(li=>{
+        const badge=li.reason==="out"?'<span class="badge bad">🔴 HẾT</span>':'<span class="badge warn">🟠 DƯ ÍT</span>';
+        h+=`<div class="li" style="align-items:center">
+          <label style="display:flex;gap:8px;align-items:center;flex:1">
+            <input type="checkbox" id="rq_chk_${li.itemId}" onchange="App._reqToggle('${li.itemId}',${li.suggest})">
+            <span class="sm">${li.code} ${li.name} ${badge}<div class="muted">Tồn: ${fmt(li.here)} ${li.unit}</div></span>
+          </label>
+          <input type="number" id="rq_qty_${li.itemId}" value="${li.suggest}" min="1" style="width:80px" placeholder="SL">
+        </div>`;
+      });
+    } else {
+      h+=`<div class="sm muted" style="margin-bottom:6px">Không có món nào dưới định mức. Anh có thể thêm món mới bên dưới.</div>`;
+    }
+    h+=`<hr style="margin:12px 0;border:none;border-top:1px solid var(--line)">
+      <div class="sm muted" style="margin-bottom:6px"><b>Món mới (chưa có trong danh mục)</b></div>
+      <div id="rq_newlines"></div>
+      <button class="btn-ghost btn-sm" onclick="App._reqAddLine()">＋ Thêm món mới</button>
+      <div class="field" style="margin-top:12px"><label>Ghi chú đề xuất</label><input id="rq_note" placeholder="VD: cần gấp cho chuyến khảo sát"></div>`;
+    Modal.open("📝 Đề xuất mua vật tư",h,
+      [{label:"Tạo & chờ duyệt",cls:"btn",fn:()=>this._sendRequest()}]);
+  },
+  _reqToggle(itemId,suggest){ /* checkbox chỉ để đánh dấu; thu thập lúc gửi */ },
+  _reqAddLine(){
+    const i=this._reqSeq++; this._reqLines.push(i);
+    const div=document.createElement("div");
+    div.className="li"; div.id="rqnew_"+i;
+    div.innerHTML=`<input id="rqn_name_${i}" placeholder="Tên vật tư mới" style="flex:2">
+      <input id="rqn_unit_${i}" placeholder="ĐVT" style="width:60px">
+      <input id="rqn_qty_${i}" type="number" placeholder="SL" min="1" style="width:70px">
+      <button class="btn-bad btn-sm" onclick="App._reqDelLine(${i})">✕</button>`;
+    $("rq_newlines").appendChild(div);
+  },
+  _reqDelLine(i){ const el=$("rqnew_"+i); if(el)el.remove(); this._reqLines=this._reqLines.filter(x=>x!==i); },
+  _sendRequest(){
+    const wh=S.curWh, lines=[];
+    // món có sẵn được tích
+    alive(S.items).forEach(it=>{
+      const chk=$("rq_chk_"+it.id); if(chk&&chk.checked){
+        const q=+($("rq_qty_"+it.id)?.value||0);
+        if(q>0) lines.push({itemId:it.id,code:it.code,name:it.name,unit:it.unit,qty:q,
+          reason:stockOf(it.id,wh)<=0?"out":"low",isNew:false});
+      }
+    });
+    // món mới
+    this._reqLines.forEach(i=>{
+      const name=$("rqn_name_"+i)?.value.trim(); const unit=$("rqn_unit_"+i)?.value.trim()||"cái";
+      const q=+($("rqn_qty_"+i)?.value||0);
+      if(name&&q>0) lines.push({itemId:null,code:"(mới)",name,unit,qty:q,reason:"new",isNew:true});
+    });
+    if(!lines.length) return toast("Chọn ít nhất 1 món hoặc thêm món mới");
+    const needApprove = !can("req.approve"); // NV kho tàu phải chờ duyệt; thuyền trưởng tự duyệt
+    const req={id:uid("req"),whId:wh,by:S.user.user,byName:S.user.name||S.user.user,
+      date:today(),status:needApprove?"pending":"approved",
+      approver:needApprove?null:(S.user.name||S.user.user),
+      approvedAt:needApprove?null:Date.now(),
+      note:$("rq_note")?.value.trim()||"",lines};
+    S.requests.push(touch(req));
+    save();Modal.close();
+    if(!needApprove){ this._afterApprove(req); }  // tự duyệt → gửi luôn
+    else { this.go("requests"); toast("Đã tạo — chờ Thuyền trưởng/Máy trưởng duyệt"); }
+  },
+  // sau khi duyệt: gửi email kèm PDF (qua backend) + mở mailto/in dự phòng
+  async _afterApprove(req){
+    const html=this._buildReqVoucher(req);
+    const subj=`[Đề xuất mua] ${whName(req.whId)} - ${req.date}`;
+    const text=this._reqPlainText(req);
+    let sent=false;
+    if(COMPANY_SCRIPT_URL && Sync.sendMail){
+      // backend chuyển HTML→PDF và đính kèm
+      sent=await Sync.sendMail(BRAND.buyerEmail,subj,text,html);
+    }
+    if(sent){ toast("Đã duyệt & gửi email kèm PDF cho mua sắm"); this.go("requests"); }
+    else {
+      // dự phòng: mở email soạn sẵn + cho in PDF để đính kèm tay
+      toast("Đã duyệt. Mở email & in PDF để đính kèm.");
+      Modal.open("Gửi đề xuất cho mua sắm",
+        `<div class="banner info">Chưa cấu hình gửi email tự động. Anh có thể:</div>
+         <button class="btn" style="width:100%;margin-bottom:8px" onclick="App._printReq('${req.id}')">🖨 In / Lưu PDF phiếu</button>
+         <button class="btn-ghost" style="width:100%" onclick="App._mailtoReq('${req.id}')">📧 Mở email soạn sẵn</button>
+         <div class="sm muted" style="margin-top:8px">Lưu PDF rồi đính kèm vào email gửi ${BRAND.buyerEmail}.</div>`,
+        [{label:"Xong",cls:"btn-ghost",fn:()=>{Modal.close();this.go("requests");}}]);
+    }
+  },
+  _reqPlainText(req){
+    let t=`ĐỀ XUẤT MUA VẬT TƯ\nKho: ${whName(req.whId)}\nNgười đề xuất: ${req.byName}\nNgười duyệt: ${req.approver||''}\nNgày: ${req.date}\n`;
+    if(req.note) t+=`Ghi chú: ${req.note}\n`;
+    t+=`\nDanh sách:\n`;
+    req.lines.forEach((l,i)=>{t+=`${i+1}. ${l.name} — ${l.qty} ${l.unit}${l.isNew?' (mới)':''}${l.reason==='out'?' [HẾT]':l.reason==='low'?' [DƯ ÍT]':''}\n`;});
+    t+=`\n(Phiếu PDF đính kèm. Gửi từ ${BRAND.appName})`;
+    return t;
+  },
+  _mailtoReq(id){const r=alive(S.requests).find(x=>x.id===id);if(!r)return;
+    const subj=`[Đề xuất mua] ${whName(r.whId)} - ${r.date}`;
+    window.location.href=`mailto:${BRAND.buyerEmail}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(this._reqPlainText(r))}`;},
+  _printReq(id){const r=alive(S.requests).find(x=>x.id===id);if(!r)return;
+    const w=window.open("","_blank");if(!w)return toast("Trình duyệt chặn cửa sổ");
+    w.document.write(this._buildReqVoucher(r));w.document.close();},
+
+  // phiếu đề xuất A4, có ô ký: Người đề xuất | Thuyền trưởng/Máy trưởng/Trưởng BP duyệt
+  _buildReqVoucher(r){
+    const rows=r.lines.map((l,i)=>{
+      const rs=l.reason==="out"?"Hết":l.reason==="low"?"Dư ít":"Mới";
+      return `<tr><td class="c">${i+1}</td><td>${l.name}${l.isNew?' (mới)':''}</td>
+        <td class="c">${l.unit}</td><td class="r">${fmt(l.qty)}</td><td class="c">${rs}</td></tr>`;
+    }).join("");
+    const logo=BRAND.logoUrl?`<img src="${BRAND.logoUrl}" style="height:42px">`:`<div style="font-size:34px">${BRAND.logoEmoji}</div>`;
+    return `<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8">
+<title>Đề xuất mua ${whName(r.whId)}</title>
+<style>
+@page{size:A4;margin:16mm}*{box-sizing:border-box}
+body{font-family:'Times New Roman',serif;color:#111;font-size:13px;margin:0}
+.head{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid ${BRAND.brand};padding-bottom:8px}
+.co{font-weight:bold;font-size:15px}.sm{font-size:11px;color:#555}
+h1{text-align:center;font-size:20px;margin:14px 0 2px}.en{font-style:italic;color:#666;font-size:11px;text-align:center}
+.meta{margin:14px 0}.meta div{margin:3px 0}.lbl{display:inline-block;min-width:130px;color:#444}
+table{width:100%;border-collapse:collapse;margin-top:8px}
+th,td{border:1px solid #999;padding:6px 8px}th{background:#f0f0f0}
+.c{text-align:center}.r{text-align:right}
+.sign{display:flex;justify-content:space-around;margin-top:36px;text-align:center;font-size:12px}
+.col{width:40%}.role{font-weight:bold}.space{height:64px}
+.foot{margin-top:24px;text-align:center;color:#888;font-size:10px;border-top:1px solid #ddd;padding-top:6px}
+.btn{position:fixed;top:10px;right:10px;background:${BRAND.brand};color:#fff;border:none;padding:10px 16px;border-radius:8px;cursor:pointer}
+@media print{.btn{display:none}}
+</style></head><body>
+<button class="btn" onclick="window.print()">🖨 In / Lưu PDF</button>
+<div class="head"><div style="display:flex;gap:10px;align-items:center">${logo}
+  <div><div class="co">${BRAND.companyVi}</div><div class="sm">${BRAND.address}${BRAND.taxCode?' · MST: '+BRAND.taxCode:''}</div></div></div>
+  <div class="sm">Số / No.: DX-${r.id.slice(-4).toUpperCase()}</div></div>
+<h1>PHIẾU ĐỀ XUẤT MUA VẬT TƯ</h1><div class="en">MATERIAL PURCHASE REQUEST</div>
+<div class="meta">
+  <div><span class="lbl">Kho / Warehouse:</span> <b>${whName(r.whId)}</b></div>
+  <div><span class="lbl">Người đề xuất / Requested by:</span> ${r.byName}</div>
+  <div><span class="lbl">Ngày / Date:</span> ${r.date}</div>
+  ${r.note?`<div><span class="lbl">Ghi chú / Note:</span> ${r.note}</div>`:''}
+</div>
+<table><thead><tr><th class="c">STT</th><th>Tên vật tư / Description</th><th class="c">ĐVT</th><th class="r">SL / Qty</th><th class="c">Lý do</th></tr></thead>
+<tbody>${rows}</tbody></table>
+<div class="sign">
+  <div class="col"><div class="role">Người đề xuất</div><div class="en">Requested by</div><div class="space"></div>${r.byName}</div>
+  <div class="col"><div class="role">Thuyền trưởng / Máy trưởng / Trưởng BP</div><div class="en">Master / Chief Eng. / Dept. head — Approved</div><div class="space"></div>${r.approver||''}</div>
+</div>
+<div class="foot">${BRAND.appName} · đề xuất ${r.date}${r.approvedAt?' · duyệt '+new Date(r.approvedAt).toLocaleString("vi-VN"):''}</div>
+</body></html>`;
+  },
+
+  /* ---- DANH SÁCH ĐỀ XUẤT MUA ---- */
+  renderRequests(){
+    const mine=!can("req.view") && !can("req.approve"); // người chỉ tạo thuần
+    let reqs=alive(S.requests);
+    // người duyệt (thuyền trưởng) thấy đề xuất kho mình; mua sắm thấy đã duyệt
+    if(can("req.approve") && !can("wh.all")) reqs=reqs.filter(r=>r.whId===S.user.scope);
+    else if(mine) reqs=reqs.filter(r=>r.by===S.user.user);
+    reqs=reqs.slice().reverse();
+    let html="";
+    // banner: đề xuất chờ tôi duyệt
+    if(can("req.approve")){
+      const pend=reqs.filter(r=>r.status==="pending");
+      if(pend.length) html+=`<div class="banner warn">✍️ <b>${pend.length}</b> đề xuất chờ bạn duyệt.</div>`;
+    }
+    html+=`<div class="banner info">${mine?'Đề xuất của bạn và trạng thái.':can("req.approve")?'Đề xuất tại kho của bạn — duyệt để gửi mua sắm.':'Đề xuất đã duyệt từ các kho. Bấm để xử lý.'}</div>`;
+    if(can("req.create")) html+=`<button class="btn" style="width:100%;margin-bottom:10px" onclick="App.newRequest()">📝 Tạo đề xuất mới</button>`;
+    if(!reqs.length){ html+=`<div class="empty"><div class="ic">🛒</div><p>Chưa có đề xuất</p></div>`; return this.set(html); }
+    const stMap={pending:'<span class="badge warn">Chờ duyệt</span>',approved:'<span class="badge info">Đã duyệt</span>',
+      processing:'<span class="badge info">Đang mua</span>',done:'<span class="badge ok">Đã nhập</span>',rejected:'<span class="badge bad">Từ chối</span>'};
+    reqs.forEach(r=>{
+      html+=`<div class="card" style="padding:12px;margin-bottom:10px" onclick="App.viewRequest('${r.id}')" style="cursor:pointer">
+        <div style="display:flex;justify-content:space-between"><b>${whName(r.whId)}</b>${stMap[r.status]||''}</div>
+        <div class="sm muted">${r.date} · ${r.byName} · ${r.lines.length} món${r.approver?' · duyệt: '+r.approver:''}</div>
+        ${r.note?`<div class="sm" style="margin-top:4px">📌 ${r.note}</div>`:''}
+        <div class="sm" style="margin-top:6px">${r.lines.slice(0,3).map(l=>`${l.name} (${fmt(l.qty)} ${l.unit})`).join(", ")}${r.lines.length>3?`… +${r.lines.length-3}`:''}</div>
+      </div>`;
+    });
+    this.set(html);
+  },
+  viewRequest(id){
+    const r=alive(S.requests).find(x=>x.id===id); if(!r) return;
+    let h=`<div class="sm muted">${whName(r.whId)} · ${r.byName} · ${r.date}</div>
+      ${r.note?`<div class="banner info">📌 ${r.note}</div>`:''}
+      <div class="tbl-wrap"><table><tr><th>Vật tư</th><th class="num">SL</th><th>Lý do</th></tr>`;
+    r.lines.forEach(l=>{const rs=l.reason==="out"?'🔴 Hết':l.reason==="low"?'🟠 Dư ít':'🔵 Mới';
+      h+=`<tr><td>${l.name}${l.isNew?' <span class="badge info">mới</span>':''}<div class="sm muted">${l.unit}</div></td>
+        <td class="num">${fmt(l.qty)}</td><td class="sm">${rs}</td></tr>`;});
+    h+=`</table></div>`;
+    if(r.approver) h+=`<div class="sm muted" style="margin-top:8px">✍️ Đã duyệt bởi: <b>${r.approver}</b></div>`;
+    const acts=[];
+    // Thuyền trưởng/Máy trưởng duyệt → gửi email kèm PDF
+    if(can("req.approve") && r.status==="pending")
+      acts.push({label:"✅ Duyệt & gửi mua sắm",cls:"btn-ok",fn:()=>{
+        r.status="approved"; r.approver=S.user.name||S.user.user; r.approvedAt=Date.now(); touch(r); save();
+        Modal.close(); this._afterApprove(r);}});
+    // In PDF (mọi vai trò xem được)
+    acts.push({label:"🖨 In / Lưu PDF",cls:"btn-ghost",fn:()=>this._printReq(r.id)});
+    // mua sắm xử lý
+    if(can("import") && (r.status==="approved"||r.status==="processing"))
+      acts.push({label:"🧾 Tạo bản nháp nhập",cls:"btn-ok",fn:()=>this._reqToDraft(r.id)});
+    if(can("req.view") && r.status!=="done" && r.status!=="rejected" && r.status!=="pending")
+      acts.push({label:"Đánh dấu Đã nhập",cls:"btn-ghost",fn:()=>{r.status="done";touch(r);save();Modal.close();this.renderRequests();toast("Đã cập nhật");}});
+    if(can("req.approve") && r.status==="pending")
+      acts.push({label:"Từ chối",cls:"btn-bad",fn:()=>{r.status="rejected";touch(r);save();Modal.close();this.renderRequests();toast("Đã từ chối");}});
+    acts.push({label:"Đóng",cls:"btn-ghost",fn:()=>Modal.close()});
+    Modal.open("Đề xuất mua",h,acts);
+  },
+  _reqToDraft(reqId){
+    const r=alive(S.requests).find(x=>x.id===reqId); if(!r) return;
+    // tạo bản nháp nhập từ các dòng đề xuất (vào kho của đề xuất)
+    const ref="NHAP-DX-"+Date.now().toString(36).slice(-4).toUpperCase();
+    const batch=uid("batch");
+    r.lines.forEach(l=>{
+      let itemId=l.itemId;
+      if(!itemId){
+        const code=("VT-"+Math.random().toString(36).slice(2,6).toUpperCase());
+        const ni={id:uid("it"),code,name:l.name,unit:l.unit||"cái",group:"CHƯA PHÂN LOẠI",sub:"",cat:"CHƯA PHÂN LOẠI",cost:0,min:0,max:0};
+        ensureCat("CHƯA PHÂN LOẠI","");S.items.push(touch(ni));itemId=ni.id;
+      }
+      S.txns.push(touch({id:uid("tx"),itemId,whId:r.whId,type:"in",qty:l.qty,cost:0,
+        date:today(),ref,batch,note:"Từ đề xuất "+r.whId,status:"draft",by:S.user.user,fromReq:r.id}));
+    });
+    r.status="processing"; touch(r);
+    save();Modal.close();this.go("txn");
+    toast("Đã tạo bản nháp — vào nhập giá rồi xác nhận");
   },
 
   /* ---- DUYỆT BẢN NHÁP MUA SẮM (Thủ kho) ---- */
